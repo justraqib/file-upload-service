@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Chunked Video Upload</title>
+</head>
+
+<body>
+
+    <h1>Chunked Video Upload</h1>
+
+    <input
+        type="file"
+        id="fileInput"
+        accept="video/*"
+    >
+
+    <button id="uploadButton">
+        Upload
+    </button>
+
+    <p id="status"></p>
+
+
+<script>
+
+    const fileInput = document.getElementById("fileInput");
+    const uploadButton = document.getElementById("uploadButton");
+    const status = document.getElementById("status");
+
+    const CHUNK_SIZE = 6 * 1024 * 1024;
+
+    uploadButton.addEventListener("click", async () => {
+
+        const file = fileInput.files[0];
+
+        if (!file) {
+            status.textContent = "Please select a video first.";
+            return;
+        }
+
+        // --------------------------------
+        // 1. Calculate total chunks
+        // --------------------------------
+
+        const totalChunks = Math.ceil(
+            file.size / CHUNK_SIZE
+        );
+
+        console.log("File name:", file.name);
+        console.log("File size:", file.size);
+        console.log("Total chunks:", totalChunks);
+
+        // --------------------------------
+        // 2. Initialize upload
+        // --------------------------------
+
+        status.textContent =
+            "Initializing upload...";
+
+        const initResponse = await fetch(
+            "/upload/init",
+            {
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify({
+                    filename: file.name,
+                    total_size: file.size,
+                    total_chunks: totalChunks,
+                    user_id: "550e8400-e29b-41d4-a716-446655440000"
+                })
+            }
+        );
+
+        if (!initResponse.ok) {
+
+            const error =
+                await initResponse.text();
+
+            console.error(
+                "Init failed:",
+                error
+            );
+
+            status.textContent =
+                "Upload initialization failed.";
+
+            return;
+        }
+
+        const initResult =
+            await initResponse.json();
+
+        console.log(
+            "Init response:",
+            initResult
+        );
+
+        const sessionId =
+            initResult.session_id;
+
+        console.log(
+            "Session ID:",
+            sessionId
+        );
+
+        // --------------------------------
+        // 3. Upload every chunk
+        // --------------------------------
+
+        for (
+            let chunkIndex = 0;
+            chunkIndex < totalChunks;
+            chunkIndex++
+        ) {
+
+            const start =
+                chunkIndex * CHUNK_SIZE;
+
+            const end =
+                Math.min(
+                    start + CHUNK_SIZE,
+                    file.size
+                );
+
+            const chunk =
+                file.slice(start, end);
+
+            console.log(
+                `Uploading chunk ${chunkIndex + 1}/${totalChunks}`
+            );
+
+            console.log(
+                "Start:",
+                start
+            );
+
+            console.log(
+                "End:",
+                end
+            );
+
+            console.log(
+                "Size:",
+                chunk.size
+            );
+
+            status.textContent =
+                `Uploading chunk ${chunkIndex + 1} of ${totalChunks}...`;
+
+            const formData =
+                new FormData();
+
+            formData.append(
+                "chunk",
+                chunk,
+                "chunk"
+            );
+
+            // --------------------------------
+            // Send chunk to FastAPI
+            // --------------------------------
+
+            const chunkResponse =
+                await fetch(
+                    `/upload/chunk/${sessionId}?chunk_index=${chunkIndex}`,
+                    {
+                        method: "PUT",
+                        body: formData
+                    }
+                );
+
+            if (!chunkResponse.ok) {
+
+                const error =
+                    await chunkResponse.text();
+
+                console.error(
+                    `Chunk ${chunkIndex} failed:`,
+                    error
+                );
+
+                status.textContent =
+                    `Chunk ${chunkIndex} failed.`;
+
+                return;
+            }
+
+            const chunkResult =
+                await chunkResponse.json();
+
+            console.log(
+                `Chunk ${chunkIndex} response:`,
+                chunkResult
+            );
+        }
+
+        // --------------------------------
+        // 4. All chunks uploaded
+        // --------------------------------
+
+        status.textContent =
+            "All chunks uploaded successfully.";
+
+        console.log(
+            "All chunks uploaded."
+        );
+
+        // --------------------------------
+        // 5. Complete upload
+        // --------------------------------
+
+        status.textContent = "Finalizing upload....";
+
+        const completeResponse = await fetch(
+            `/upload/complete/${sessionId}`,
+            {
+                method: "POST"
+            }
+        );
+
+        if (!completeResponse.ok) {
+            const error = await completeResponse.text();
+
+            console.error(
+                "Complete upload failed:",
+                error
+            );
+
+            status.textContent = "Upload finalization failed.";
+
+            return;
+        }
+
+        const completeResult = await completeResponse.json();
+
+        console.log(
+            "Complete response:",
+            completeResult
+        );
+
+        status.textContent = "Upload completed successfully!";
+
+        console.log(
+            "Video URL:",
+            completeResult.cloudinary_url
+        );
+
+    });
+
+</script>
+
+
+</body>
+</html>
+
